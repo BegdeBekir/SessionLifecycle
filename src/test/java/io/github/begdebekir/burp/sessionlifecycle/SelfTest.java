@@ -18,6 +18,8 @@ public final class SelfTest {
         carriers();
         refresh();
         stripComments();
+        validation();
+        hardening();
         T.done();
     }
 
@@ -136,5 +138,68 @@ public final class SelfTest {
         T.check("blank input -> blank", SessionLifecycleExtension.stripComments("# only comment\n").isBlank());
         T.check("keeps body with inner # untouched",
                 SessionLifecycleExtension.stripComments("POST /x HTTP/1.1\nHost: h\n\n{\"n\":\"#1\"}").contains("#1"));
+    }
+
+    // ---- settings validation (shown under the fields and used to skip checks with a visible reason) ----
+    static void validation() {
+        T.check("target host ok", Validation.target("app.example.com") == null);
+        T.check("target host:port ok", Validation.target("127.0.0.1:8080") == null);
+        T.check("target [ipv6]:port ok", Validation.target("[::1]:8443") == null);
+        T.check("empty target rejected", Validation.target("  ") != null);
+        T.check("target with scheme rejected", Validation.target("https://app.example.com") != null);
+        T.check("target with path rejected", Validation.target("app.example.com/login") != null);
+        T.check("non-numeric port rejected", Validation.target("host:abc") != null);
+        T.check("port out of range rejected", Validation.target("host:70000") != null);
+        T.check("port 0 rejected", Validation.target("host:0") != null);
+
+        T.check("valid request line ok", Validation.request("Login", "# c\nPOST /login HTTP/1.1\nHost: h\n\nu=a", true) == null);
+        T.check("HTTP/2 request line ok", Validation.request("Probe", "GET /me HTTP/2\nHost: h\n", true) == null);
+        T.check("required empty request rejected", Validation.request("Login", "# only a comment\n", true) != null);
+        T.check("optional empty request ok", Validation.request("Logout", "# only a comment\n", false) == null);
+        String bad = Validation.request("Logout", "logout please", false);
+        T.check("garbage request rejected and names the field", bad != null && bad.startsWith("Logout request"));
+
+        T.check("refresh with refresh_token ok",
+                Validation.refresh("POST /t HTTP/1.1\nHost: h\n\n{\"refresh_token\":\"x\"}") == null);
+        T.check("refresh without refresh_token rejected",
+                Validation.refresh("POST /t HTTP/1.1\nHost: h\n\n{\"grant\":\"x\"}") != null);
+        T.check("empty refresh ok (optional)", Validation.refresh("") == null);
+
+        T.check("blank expired JWT ok (optional)", Validation.expiredToken("", 5000) == null);
+        T.check("non-JWT expired token rejected", Validation.expiredToken("not-a-token", 5000) != null);
+        T.check("JWT without exp rejected", Validation.expiredToken(tok("{\"sub\":\"a\"}"), 5000) != null);
+        T.check("JWT not yet expired rejected", Validation.expiredToken(tok("{\"exp\":9000}"), 5000) != null);
+        T.check("expired JWT ok", Validation.expiredToken(tok("{\"exp\":2000}"), 5000) == null);
+
+        SessionLifecycleExtension.Settings good = new SessionLifecycleExtension.Settings("h:8080", false,
+                "POST /login HTTP/1.1\nHost: h\n", "GET /me HTTP/1.1\nHost: h\n", "", "", "", "", true);
+        T.check("valid settings -> no problems", Validation.all(good, 5000).isEmpty());
+        SessionLifecycleExtension.Settings broken = new SessionLifecycleExtension.Settings("http://h", false,
+                "", "GET /me HTTP/1.1\n", "nonsense", "", "POST /r HTTP/1.1\n\n{}", "xyz", true);
+        T.eq("broken settings -> one problem per bad field", 5, Validation.all(broken, 5000).size());
+    }
+
+    // ---- snapshot keys and memory bounds ----
+    static void hardening() {
+        SessionLifecycleExtension.Settings a = new SessionLifecycleExtension.Settings("h", true,
+                "# c\nPOST /login HTTP/1.1", "GET /me HTTP/1.1", "", "", "", "", true);
+        SessionLifecycleExtension.Settings sameExceptComment = new SessionLifecycleExtension.Settings("h", true,
+                "POST /login HTTP/1.1", "GET /me HTTP/1.1", "POST /logout HTTP/1.1", "", "", "", false);
+        SessionLifecycleExtension.Settings otherProbe = new SessionLifecycleExtension.Settings("h", true,
+                "POST /login HTTP/1.1", "GET /account HTTP/1.1", "", "", "", "", true);
+        T.eq("calibration key ignores comments and unrelated settings", a.calibrationKey(), sameExceptComment.calibrationKey());
+        T.check("calibration key changes with the probe", !a.calibrationKey().equals(otherProbe.calibrationKey()));
+        T.check("calibration key changes with HTTPS", !a.calibrationKey().equals(new SessionLifecycleExtension.Settings("h", false,
+                "POST /login HTTP/1.1", "GET /me HTTP/1.1", "", "", "", "", true).calibrationKey()));
+
+        String huge = "x".repeat(AuthOracle.MAX_BODY * 3);
+        AuthOracle o = new AuthOracle(200, huge, 401, huge + "y");
+        T.check("oracle keeps at most MAX_BODY per reference", o.storedLength() <= 2 * AuthOracle.MAX_BODY);
+        T.eq("cap(null) is empty", "", AuthOracle.cap(null));
+        T.eq("cap leaves short bodies alone", "abc", AuthOracle.cap("abc"));
+
+        T.eq("passive head() bounds long text", 10, SessionLifecycleExtension.head("a".repeat(50), 10).length());
+        T.eq("passive head() keeps short text", "abc", SessionLifecycleExtension.head("abc", 10));
+        T.check("passive head(null) is null", SessionLifecycleExtension.head(null, 10) == null);
     }
 }

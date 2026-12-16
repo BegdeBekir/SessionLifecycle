@@ -19,7 +19,7 @@
 SessionLifecycle answers one question the scanner does not: when the server has a reason to end a session —
 the user logged out, changed their password, or the token expired — does the session **actually stop working**? It
 works for cookie sessions and bearer tokens (JWT or opaque) alike; the token format does not matter, only its
-lifecycle. Every check is decided by a **probe** (a tester-chosen authenticated request), and the tool logs in by
+lifecycle. In Burp it is listed as **SessionLifecycle – Session Termination Tester**. Every check is decided by a **probe** (a tester-chosen authenticated request), and the tool logs in by
 itself to mint fresh sessions, so your own session is never killed while testing.
 
 ## Features
@@ -30,7 +30,8 @@ itself to mint fresh sessions, so your own session is never killed while testing
 - **Refresh-token rotation & reuse**: replays the refresh flow (use R, reuse R, then the rotated token) to detect missing single-use rotation and missing reuse detection, per the OAuth 2.0 Security BCP (Medium).
 - **Expired token accepted**: sends the probe with an expired JWT (exp in the past) and reports if it still authenticates (High); passively notes JWTs with a very long declared lifetime.
 - **Concurrent sessions**: reports (informational) whether two fresh logins are valid at the same time.
-- **Calibrated oracle, not status codes**: proves the probe can tell authenticated from unauthenticated first, and reports **UNVERIFIABLE** instead of guessing when it cannot.
+- **Calibrated oracle, not status codes**: proves the probe can tell authenticated from unauthenticated first, and reports **UNVERIFIABLE** instead of guessing when it cannot — including when a decisive request gets no response, which is never read as "session rejected".
+- **Settings checked as you type**: a malformed target, request or expired JWT is flagged in red next to the field, and a check skipped because of it says so in the results; failures are logged with the target and phase and counted in the tab.
 - Results table with full evidence (login, before, action, after), Burp scanner issues for confirmed findings, HTML/Markdown report export, settings saved in the project.
 
 ## Compared with similar extensions
@@ -75,7 +76,7 @@ The nearest BApp Store extension, **Session Timeout Test**, only measures idle/a
 1. Browse the target through Burp while logged in. Right-click your login request → **SessionLifecycle: use as login request**, and an authenticated request → **use as probe request** (set the logout / password-change / refresh requests the same way if you want those checks).
 2. Open the **SessionLifecycle** tab, check the **Target**, and click **Calibrate probe**. If it reports *not calibrated*, pick a probe whose response clearly changes when authenticated.
 3. Click the check you want (or **Run all checks**). Each button first explains exactly what it will send.
-4. Red rows are confirmed findings; open the evidence tabs to see the login, the before/after probes and the lifecycle action that prove the verdict.
+4. Fix anything shown in red under the fields first: a check whose settings are invalid is skipped and reported as UNVERIFIABLE with the reason. Red rows are confirmed findings; open the evidence tabs to see the login, the before/after probes and the lifecycle action that prove the verdict.
 5. For the expired-token check, paste an already-expired JWT or use a probe whose `Authorization` carries one.
 
 ## Settings
@@ -87,7 +88,7 @@ The nearest BApp Store extension, **Session Timeout Test**, only measures idle/a
 - **Expired JWT to test** — optional; otherwise the JWT in the probe's `Authorization` header is used.
 - **Report confirmed findings as Burp issues**.
 
-Nothing runs automatically except passive observation; every button confirms what it will send first. Scanner issues need Burp Suite Professional; everything else works in Community.
+Invalid values (a target with a scheme or path, a request without a `METHOD /path HTTP/1.1` line, a refresh request without `refresh_token`, a JWT that is not expired) are shown in red under the fields when you edit or save them. Nothing runs automatically except passive observation; every button confirms what it will send first. Scanner issues need Burp Suite Professional; everything else works in Community.
 
 Settings are stored with Burp's extension preferences and survive restarts.
 
@@ -162,18 +163,18 @@ build.sh / build.ps1                         one-command build without Maven
 | [WriteProof](https://github.com/BegdeBekir/WriteProof) | Verify broken access control on writes (POST/PUT/PATCH/DELETE) by reading the resource back |
 | **SessionLifecycle** (this one) | Verify sessions/tokens die on logout, password change, expiry, fixation and refresh reuse |
 | [ScopeMatrix](https://github.com/BegdeBekir/ScopeMatrix) | Test if an API enforces OAuth token scope, audience, client and expiry (token × endpoint) |
-| [ForbiddenMapper](https://github.com/BegdeBekir/ForbiddenMapper) | Map the content behind a 401/403 and find children where access control is not enforced |
-| [InputTrail](https://github.com/BegdeBekir/InputTrail) | Map where an input resurfaces across the app: stored XSS and CSV injection sinks |
+| [ForbiddenMapper](https://github.com/BegdeBekir/ForbiddenMapper) | Map what exists behind a 401/403 and find children where access control is missing |
+| [InputTrail](https://github.com/BegdeBekir/InputTrail) | Second-order sink mapper: where stored input resurfaces, for stored XSS and CSV injection |
 | [TemplateTrap](https://github.com/BegdeBekir/TemplateTrap) | SSTI detection and template-engine fingerprinting |
 | [SSRF-Pivot](https://github.com/BegdeBekir/SSRF-Pivot) | Map what a confirmed SSRF can reach and test whether its URL filter is consistent |
-| [PropertyScope](https://github.com/BegdeBekir/PropertyScope) | Find over-exposed and mass-assignable JSON object properties (OWASP API3:2023) |
+| [PropertyScope](https://github.com/BegdeBekir/PropertyScope) | Mass assignment proven by read-back; data exposure judged against the app's client code |
 | [ResetPoison](https://github.com/BegdeBekir/ResetPoison) | Prove password-reset link poisoning with Burp Collaborator, one host input at a time |
 | [CacheKey-Mapper](https://github.com/BegdeBekir/CacheKey-Mapper) | Map what a web cache keys on: params, query, path case, slash, Host port, headers, TTL |
 | [RaceForge](https://github.com/BegdeBekir/RaceForge) | Find race candidates, confirm races by state read-back, test attempt-limit bypass races |
 | [GraphQL-AccessMatrix](https://github.com/BegdeBekir/GraphQL-AccessMatrix) | Role-based access-control matrix for GraphQL operations, fields and Relay objects |
 | [ChunkHunter](https://github.com/BegdeBekir/ChunkHunter) | Find and read the SPA JavaScript chunks your browser never loaded (webpack, Vite, Next.js) |
 | [TakeoverWatch](https://github.com/BegdeBekir/TakeoverWatch) | Subdomain takeover detection (CNAME + fingerprints) |
-| [UploadExposure](https://github.com/BegdeBekir/UploadExposure) | Audit stored uploads: access control, predictable names, headers, EXIF, signed URLs |
+| [UploadExposure](https://github.com/BegdeBekir/UploadExposure) | Audit the stored upload: who can read it, guessable names, serving headers, signed URLs |
 
 ## Legal disclaimer
 

@@ -24,12 +24,27 @@ public final class AuthOracle {
     private final int unauthStatus;
     private final String unauthBody;
 
+    /**
+     * Bodies are compared on at most this many characters. The oracle is cached between checks, so this bounds what
+     * it keeps in memory on applications with very large responses, and keeps each comparison cheap.
+     */
+    static final int MAX_BODY = 64 * 1024;
+
     public AuthOracle(int authStatus, String authBody, int unauthStatus, String unauthBody) {
         this.authStatus = authStatus;
-        this.authBody = authBody == null ? "" : authBody;
+        this.authBody = cap(authBody);
         this.unauthStatus = unauthStatus;
-        this.unauthBody = unauthBody == null ? "" : unauthBody;
+        this.unauthBody = cap(unauthBody);
     }
+
+    /** {@code null}-safe truncation to {@link #MAX_BODY} (substring copies, so the oracle never pins the larger string). */
+    static String cap(String body) {
+        if (body == null) return "";
+        return body.length() <= MAX_BODY ? body : body.substring(0, MAX_BODY);
+    }
+
+    /** Total length of both stored references (for tests of the memory bound). */
+    int storedLength() { return authBody.length() + unauthBody.length(); }
 
     /**
      * True when the authenticated and unauthenticated references are distinguishable, so the oracle can decide later
@@ -46,7 +61,7 @@ public final class AuthOracle {
 
     /** Classify one response (status + body) against the calibrated references. */
     public Auth classify(int status, String body) {
-        String b = body == null ? "" : body;
+        String b = cap(body);
         double da = Similarity.score(b, authBody);
         double du = Similarity.score(b, unauthBody);
         boolean statusAuth = status == authStatus;
